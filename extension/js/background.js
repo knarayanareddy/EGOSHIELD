@@ -206,6 +206,10 @@ async function toggleOverlay(enabled) {
  * Single listener to avoid conflicts
  */
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  // Only accept messages from this extension's own pages/content scripts
+  if (!sender || sender.id !== chrome.runtime.id) {
+    return false;
+  }
   // Wrap in async handler to support async responses
   (async () => {
     const { action, data } = message;

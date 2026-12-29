@@ -7,6 +7,7 @@ import hashlib
 import re
 import logging
 from typing import List, Optional, Set
+from urllib.parse import urlsplit
 
 logger = logging.getLogger(__name__)
 
@@ -50,33 +51,49 @@ class OriginValidator:
         Returns:
             True if origin is valid, False otherwise
         """
-        if not origin:
+        if not origin or not isinstance(origin, str) or len(origin) > 256:
             return False
-        
-        # Check against allowed origin prefixes
-        for allowed_prefix in self.allowed_origins:
-            if origin.startswith(allowed_prefix):
-                # For extension origins, validate the extension ID
-                if allowed_prefix in ("chrome-extension://", "moz-extension://", "safari-extension://"):
-                    # Extract extension ID from origin
-                    ext_id = origin.replace(allowed_prefix, "").split("/")[0]
-                    if self.extension_ids:
-                        return ext_id in self.extension_ids
-                    # If no specific IDs configured, allow any extension origin
-                    return True
-                
-                # For localhost origins, validate port
-                if origin.startswith("http://127.0.0.1") or origin.startswith("http://localhost"):
-                    return self._validate_localhost_origin(origin)
-                
+
+        try:
+            parsed = urlsplit(origin)
+            parsed_port = parsed.port
+        except ValueError:
+            return False
+
+        if parsed.username or parsed.password or parsed.query or parsed.fragment:
+            return False
+        if parsed.path not in ("", "/"):
+            return False
+
+        extension_schemes = {"chrome-extension", "moz-extension", "safari-extension"}
+        if parsed.scheme in extension_schemes:
+            if origin not in self.allowed_origins and f"{parsed.scheme}://" not in self.allowed_origins:
+                return False
+            if parsed_port is not None or not parsed.hostname:
+                return False
+            ext_id = parsed.hostname
+            if not re.fullmatch(r'[A-Za-z0-9._-]{1,128}', ext_id):
+                return False
+            if self.extension_ids:
+                return ext_id in self.extension_ids
+            return True
+
+        if parsed.scheme == "http" and parsed.hostname in ("127.0.0.1", "localhost"):
+            return parsed_port == 8766
+
+        # Optional explicit non-localhost origins are only allowed on exact match
+        for allowed in self.allowed_origins:
+            if allowed.endswith("://") or allowed.startswith("http://127.0.0.1") or allowed.startswith("http://localhost"):
+                continue
+            if origin == allowed:
                 return True
-        
+
         logger.warning(
             "origin_rejected",
             extra={
                 'event': 'origin_rejected',
                 'data': {
-                    'origin': origin[:100],  # Log truncated
+                    'origin': origin[:100],
                     'endpoint': 'unknown'
                 }
             }
@@ -84,14 +101,19 @@ class OriginValidator:
         return False
     
     def _validate_localhost_origin(self, origin: str) -> bool:
-        """Validate localhost origin has correct port"""
-        # Extract port from localhost origin
-        match = re.match(r'http://(?:localhost|127\.0\.0\.1):(\d+)', origin)
-        if match:
-            port = int(match.group(1))
-            # Only allow dashboard port
-            return port == 8766
-        return False
+        """Validate localhost origin has exact dashboard port"""
+        try:
+            parsed = urlsplit(origin)
+            return (
+                parsed.scheme == "http"
+                and parsed.hostname in ("127.0.0.1", "localhost")
+                and parsed.port == 8766
+                and parsed.path in ("", "/")
+                and not parsed.username
+                and not parsed.password
+            )
+        except ValueError:
+            return False
     
     def add_extension_id(self, extension_id: str):
         """Add a valid extension ID"""

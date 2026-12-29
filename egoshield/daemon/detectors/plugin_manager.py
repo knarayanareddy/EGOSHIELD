@@ -165,12 +165,14 @@ class PluginManager:
         Returns:
             The detector class, or None if not found
         """
-        # Security: Only load from the configured plugins directory
-        resolved_path = file_path.resolve()
+        # Security: Only load regular, non-symlink files directly inside the configured directory
+        if file_path.is_symlink():
+            raise PluginLoadingError("Security violation: plugin symlinks are not allowed")
+        resolved_path = file_path.resolve(strict=True)
         if self._plugins_path:
             resolved_plugins_dir = self._plugins_path.resolve()
-            if not str(resolved_path).startswith(str(resolved_plugins_dir)):
-                raise PluginLoadingError(f"Security violation: file outside plugins directory")
+            if resolved_path.parent != resolved_plugins_dir or not resolved_path.is_file():
+                raise PluginLoadingError("Security violation: file outside plugins directory")
         
         # Load the module dynamically
         module_name = f"egoshield_plugin_{file_path.stem}"

@@ -5,12 +5,20 @@
 
 document.addEventListener('DOMContentLoaded', async () => {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-  const url = new URL(tab.url);
-  const domain = url.hostname;
+  let domain = '';
+  try {
+    domain = new URL(tab.url).hostname;
+  } catch (error) {
+    domain = 'Unknown page';
+  }
 
   const manifest = chrome.runtime.getManifest();
   document.getElementById('version').textContent = `v${manifest.version}`;
-  document.getElementById('currentDomain').innerHTML = `Current page: <strong>${domain}</strong>`;
+  const currentDomainEl = document.getElementById('currentDomain');
+  currentDomainEl.textContent = 'Current page: ';
+  const strong = document.createElement('strong');
+  strong.textContent = domain;
+  currentDomainEl.appendChild(strong);
 
   await loadState(domain);
   setupEventListeners(domain);

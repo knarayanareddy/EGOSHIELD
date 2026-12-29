@@ -225,10 +225,10 @@ async def analyze_content(
             "analysis_error",
             extra={'event': 'analysis_error', 'data': {
                 'domain': body.domain,
-                'error': str(e)
+                'error_type': type(e).__name__
             }}
         )
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail="Analysis failed")
 
 
 # ============================================================
@@ -282,7 +282,8 @@ async def create_rule(rule: RuleCreate):
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        logger.error("rule_create_error", extra={'event': 'rule_create_error', 'data': {'error_type': type(e).__name__}})
+        raise HTTPException(status_code=500, detail="Failed to create rule")
 
 
 @rules_router.delete("/{rule_id}")
@@ -346,7 +347,8 @@ async def update_setting(update: SettingsUpdate):
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        logger.error("settings_update_error", extra={'event': 'settings_update_error', 'data': {'error_type': type(e).__name__}})
+        raise HTTPException(status_code=500, detail="Failed to update setting")
 
 
 @settings_router.post("/reset")

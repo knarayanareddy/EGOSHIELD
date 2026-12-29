@@ -11,10 +11,10 @@ import re
 
 class AnalyzeRequest(BaseModel):
     """Request for content analysis"""
-    url_hash: str = Field(..., description="SHA-256 hash of the full URL")
-    domain: str = Field(..., description="eTLD+1 domain")
-    content_type: str = Field(..., description="'page' or 'email'")
-    content: str = Field(..., description="Pre-sanitized visible text")
+    url_hash: str = Field(..., max_length=128, description="SHA-256 hash of the full URL")
+    domain: str = Field(..., max_length=255, description="eTLD+1 domain")
+    content_type: str = Field(..., max_length=16, description="'page' or 'email'")
+    content: str = Field(..., max_length=5000000, description="Pre-sanitized visible text")
     truncated: bool = Field(False, description="True if content was truncated")
     client_timestamp: Optional[str] = Field(None, description="ISO-8601 client timestamp")
     
@@ -143,8 +143,8 @@ class DiagnosticsExport(BaseModel):
 
 class SettingsUpdate(BaseModel):
     """Request to update a setting"""
-    key: str
-    value: str
+    key: str = Field(..., max_length=64)
+    value: str = Field(..., max_length=1024)
 
 
 class SettingsResponse(BaseModel):
@@ -154,9 +154,9 @@ class SettingsResponse(BaseModel):
 
 class RuleCreate(BaseModel):
     """Request to create a rule"""
-    rule_type: str
-    value: str
-    notes: Optional[str] = None
+    rule_type: str = Field(..., max_length=32)
+    value: str = Field(..., min_length=1, max_length=500)
+    notes: Optional[str] = Field(None, max_length=1000)
     
     @field_validator('rule_type')
     @classmethod

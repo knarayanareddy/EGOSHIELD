@@ -155,6 +155,12 @@
   <script>
     const API_BASE = 'http://127.0.0.1:8765';
 
+    function escapeHtml(value) {
+      return String(value ?? '').replace(/[&<>"']/g, (ch) => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+      }[ch]));
+    }
+
     async function loadDashboard() {
       try {
         const response = await fetch(`${API_BASE}/api/v2/dashboard`);
@@ -171,33 +177,39 @@
         }
 
         // Update tactic distribution
-        const tactics = data.tactic_distribution || [];
+        const tactics = Array.isArray(data.tactic_distribution) ? data.tactic_distribution : [];
         document.getElementById('tacticDistribution').innerHTML = tactics.length
-          ? tactics.map(t => `<span class="tactic-tag">${t.tactic} (${t.count})</span>`).join('')
+          ? tactics.map(t => `<span class="tactic-tag">${escapeHtml(t.tactic)} (${Number(t.count) || 0})</span>`).join('')
           : '<span class="tactic-tag">No data yet</span>';
 
         // Update recent analyses
-        const analyses = data.recent_analyses || [];
+        const analyses = Array.isArray(data.recent_analyses) ? data.recent_analyses : [];
         const tbody = document.getElementById('recentAnalyses');
         tbody.innerHTML = analyses.length
-          ? analyses.map(a => `
+          ? analyses.map(a => {
+            const band = ['LOW', 'MEDIUM', 'HIGH', 'CRITICAL'].includes(String(a.severity_band || '').toUpperCase())
+              ? String(a.severity_band).toUpperCase()
+              : 'LOW';
+            const score = Number.isFinite(a.composite_score) ? Math.max(0, Math.min(1, a.composite_score)) : 0;
+            return `
             <tr>
-              <td>${new Date(a.created_at).toLocaleString()}</td>
-              <td>${a.domain}</td>
-              <td>${(a.composite_score * 100).toFixed(0)}%</td>
-              <td><span class="severity ${a.severity_band.toLowerCase()}">${a.severity_band}</span></td>
-              <td>${a.tactic_count}</td>
+              <td>${escapeHtml(new Date(a.created_at).toLocaleString())}</td>
+              <td>${escapeHtml(a.domain)}</td>
+              <td>${(score * 100).toFixed(0)}%</td>
+              <td><span class="severity ${band.toLowerCase()}">${band}</span></td>
+              <td>${Number(a.tactic_count) || 0}</td>
             </tr>
-          `).join('')
+          `;
+          }).join('')
           : '<tr><td colspan="5" style="text-align: center; color: #999;">No analyses yet</td></tr>';
 
         // Update system status
         const llmStatus = data.llm_status || {};
         document.getElementById('systemStatus').innerHTML = `
-          <p><strong>Daemon:</strong> Running v${data.daemon_version || '2.0.0'}</p>
-          <p><strong>Ollama:</strong> ${llmStatus.status || 'Unknown'}</p>
+          <p><strong>Daemon:</strong> Running v${escapeHtml(data.daemon_version || '2.0.0')}</p>
+          <p><strong>Ollama:</strong> ${escapeHtml(llmStatus.status || 'Unknown')}</p>
           <p><strong>Database:</strong> Connected</p>
-          <p><strong>Detectors:</strong> ${data.detectors?.length || 0} loaded</p>
+          <p><strong>Detectors:</strong> ${Number(data.detectors?.length) || 0} loaded</p>
         `;
 
       } catch (error) {

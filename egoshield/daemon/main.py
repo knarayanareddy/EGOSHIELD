@@ -13,10 +13,9 @@ import asyncio
 from pathlib import Path
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
-from fastapi.middleware.cors import CORSMiddleware
+from fastapi import FastAPI, Response, HTTPException
 from fastapi.staticfiles import StaticFiles
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 import uvicorn
 
 # Add parent directory to path for imports
@@ -33,6 +32,7 @@ from egoshield.daemon.api.routes import (
 )
 from egoshield.daemon.utils.logging import setup_logging, log_event
 from egoshield.daemon.utils.project_paths import get_project_root, get_dashboard_path
+from egoshield.daemon.utils.security import OriginValidator
 
 
 # Global services
@@ -81,34 +81,14 @@ def parse_args():
         default=8766,
         help='Dashboard port (default: 8766)'
     )
-    return parser.parse_args()
+    args, _ = parser.parse_known_args()
+    return args
 
 
 def create_extension_id_validator(extension_id: str = None):
     """Create a function to validate extension origins"""
-    valid_ids = {extension_id} if extension_id else set()
-    
-    def validate_origin(origin: str) -> bool:
-        if not origin:
-            return False
-        
-        # Check for localhost dashboard
-        if origin.startswith("http://127.0.0.1:8766") or origin.startswith("http://localhost:8766"):
-            return True
-        
-        # Check for extension origins with valid IDs
-        for prefix in ["chrome-extension://", "moz-extension://", "safari-extension://"]:
-            if origin.startswith(prefix):
-                if not valid_ids:
-                    # No specific ID required, allow any extension origin
-                    return True
-                # Extract extension ID from origin
-                ext_id = origin.replace(prefix, "").split("/")[0]
-                return ext_id in valid_ids
-        
-        return False
-    
-    return validate_origin
+    validator = OriginValidator(extension_ids=[extension_id] if extension_id else None)
+    return validator.validate
 
 
 @asynccontextmanager
@@ -123,7 +103,7 @@ async def lifespan(app: FastAPI):
     _start_time = __import__('time').time()
     
     # Initialize database
-    args = parse_args()
+    args = getattr(app.state, "args", None) or parse_args()
     db = init_db(args.db_path)
     
     # Run migrations
@@ -176,13 +156,15 @@ def create_app() -> FastAPI:
         redoc_url=None,
     )
     
-    # Set lifespan handler
+    # Set lifespan handler and share parsed CLI args with it
+    app.state.args = args
     app.router.lifespan_context = lifespan
     
     # Get dashboard path using robust path resolution
     dashboard_path = get_dashboard_path()
+    extension_validator = create_extension_id_validator(args.extension_id)
     
-    # Custom CORS middleware that validates extension origins properly
+    # Validate origins and answer CORS preflight for the dashboard/extension only
     @app.middleware("http")
     async def validate_origin_middleware(request, call_next):
         origin = request.headers.get("origin")
@@ -191,12 +173,7 @@ def create_app() -> FastAPI:
         if not origin:
             return await call_next(request)
         
-        # Validate origin
-        args = parse_args()
-        validator = create_extension_id_validator(args.extension_id)
-        
-        if not validator(origin):
-            # Log rejected origin
+        if not extension_validator(origin):
             logger = logging.getLogger("egoshield")
             logger.warning(
                 "origin_rejected",
@@ -205,13 +182,25 @@ def create_app() -> FastAPI:
                     'endpoint': str(request.url.path)
                 }}
             )
-            from fastapi.responses import JSONResponse
             return JSONResponse(
                 status_code=403,
                 content={"error": "Forbidden", "code": "INVALID_ORIGIN"}
             )
-        
-        return await call_next(request)
+
+        cors_headers = {
+            "Access-Control-Allow-Origin": origin,
+            "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
+            "Access-Control-Allow-Headers": "Content-Type, X-EgoShield-Client",
+            "Access-Control-Max-Age": "600",
+            "Vary": "Origin",
+        }
+        if request.method == "OPTIONS":
+            return Response(status_code=204, headers=cors_headers)
+
+        response = await call_next(request)
+        for key, value in cors_headers.items():
+            response.headers[key] = value
+        return response
     
     # Include routers
     app.include_router(router)

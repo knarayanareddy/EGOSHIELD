@@ -60,6 +60,43 @@ ollama pull llama3.2
 
 ---
 
+## Development and Testing
+
+```bash
+uv sync --extra dev
+uv run pytest -q
+uv run python -m compileall -q egoshield
+```
+
+CI (`.github/workflows/ci.yml`) runs the same checks on pushes and pull requests
+using SHA-pinned actions. Dependabot keeps GitHub Actions and Python packages
+updated weekly.
+
+---
+
+## Security and Privacy Notes
+
+- The daemon binds to `127.0.0.1` by default. Do not bind it to a public
+  interface; it has no user login and relies on loopback plus origin checks.
+- Browser requests with an `Origin` header are restricted to the local dashboard
+  (`http://127.0.0.1:8766` / `http://localhost:8766`) and extension origins.
+  Use `--extension-id` to allow only your extension ID. Origin checks do not
+  stop local command-line tools from calling the daemon.
+- CORS preflight is answered only for validated origins. Unexpected API errors
+  return generic messages; details go to local logs.
+- Optional LLM analysis uses your configured Ollama endpoint. Page text is sent
+  to that endpoint; no cloud LLM is contacted unless you configure one.
+- Custom plugins are disabled by default. Enabling `plugins_enabled` loads and
+  executes Python files from `plugins_path` in the daemon process, so only point
+  it at a directory you trust. Symlinks and files outside that directory are
+  rejected.
+- Settings updates are limited to known keys with bounded numeric ranges.
+- The dashboard and extension escape API/page text before inserting it into the
+  page, and the extension background script accepts messages only from this
+  extension.
+
+---
+
 ## Architecture
 
 ```

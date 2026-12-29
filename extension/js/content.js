@@ -317,7 +317,10 @@ function createAnnotationSpan(phrase, tactic) {
  */
 function createSummaryBadge(analysis) {
   const badge = document.createElement('div');
-  badge.className = `${CONFIG.OVERLAY_CLASS_PREFIX}badge ${CONFIG.OVERLAY_CLASS_PREFIX}badge-${analysis.severity_band.toLowerCase()}`;
+  const severityBands = ['LOW', 'MEDIUM', 'HIGH', 'CRITICAL'];
+  const rawBand = String(analysis.severity_band || '').toUpperCase();
+  const severityBand = severityBands.includes(rawBand) ? rawBand : 'LOW';
+  badge.className = `${CONFIG.OVERLAY_CLASS_PREFIX}badge ${CONFIG.OVERLAY_CLASS_PREFIX}badge-${severityBand.toLowerCase()}`;
 
   const severityColors = {
     LOW: '#4CAF50',
@@ -326,7 +329,9 @@ function createSummaryBadge(analysis) {
     CRITICAL: '#f44336',
   };
 
-  const color = severityColors[analysis.severity_band] || '#4CAF50';
+  const color = severityColors[severityBand] || '#4CAF50';
+  const score = Number.isFinite(analysis.composite_score) ? Math.max(0, Math.min(1, analysis.composite_score)) : 0;
+  const tacticCount = Array.isArray(analysis.tactics) ? analysis.tactics.length : 0;
 
   badge.innerHTML = `
     <div class="${CONFIG.OVERLAY_CLASS_PREFIX}badge-icon" style="background-color: ${color}">
@@ -336,9 +341,9 @@ function createSummaryBadge(analysis) {
     </div>
     <div class="${CONFIG.OVERLAY_CLASS_PREFIX}badge-content">
       <span class="${CONFIG.OVERLAY_CLASS_PREFIX}badge-title">EgoShield</span>
-      <span class="${CONFIG.OVERLAY_CLASS_PREFIX}badge-score">${(analysis.composite_score * 100).toFixed(0)}%</span>
-      <span class="${CONFIG.OVERLAY_CLASS_PREFIX}badge-band">${analysis.severity_band}</span>
-      <span class="${CONFIG.OVERLAY_CLASS_PREFIX}badge-count">${analysis.tactics.length} pattern${analysis.tactics.length !== 1 ? 's' : ''}</span>
+      <span class="${CONFIG.OVERLAY_CLASS_PREFIX}badge-score">${(score * 100).toFixed(0)}%</span>
+      <span class="${CONFIG.OVERLAY_CLASS_PREFIX}badge-band">${severityBand}</span>
+      <span class="${CONFIG.OVERLAY_CLASS_PREFIX}badge-count">${tacticCount} pattern${tacticCount !== 1 ? 's' : ''}</span>
     </div>
     <button class="${CONFIG.OVERLAY_CLASS_PREFIX}dismiss" aria-label="Dismiss annotations">&times;</button>
   `;

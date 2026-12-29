@@ -36,6 +36,16 @@ class SettingsService:
         'plugins_path': 'string',  # Path to custom detector plugins directory
     }
     
+    SETTING_BOUNDS = {
+        'retention_days': (1, 3650),
+        'llm_threshold': (0.0, 1.0),
+        'llm_timeout_ms': (100, 60000),
+        'detector_timeout_ms': (100, 60000),
+        'max_content_bytes': (100, 5000000),
+        'dashboard_port': (1024, 65535),
+        'daemon_port': (1024, 65535),
+    }
+
     def __init__(self, db: Database):
         self.db = db
         self.repo = SettingsRepository(db)
@@ -78,25 +88,31 @@ class SettingsService:
         
         if expected_type == 'int':
             try:
-                int(value)
-            except ValueError:
-                raise ValueError(f"Setting {key} requires integer value, got: {value}")
+                parsed_value = int(value)
+            except (TypeError, ValueError):
+                raise ValueError(f"Setting {key} requires integer value")
+            bounds = self.SETTING_BOUNDS.get(key)
+            if bounds and not (bounds[0] <= parsed_value <= bounds[1]):
+                raise ValueError(f"Setting {key} must be between {bounds[0]} and {bounds[1]}")
         
         elif expected_type == 'float':
             try:
-                float(value)
-            except ValueError:
-                raise ValueError(f"Setting {key} requires float value, got: {value}")
+                parsed_value = float(value)
+            except (TypeError, ValueError):
+                raise ValueError(f"Setting {key} requires float value")
+            bounds = self.SETTING_BOUNDS.get(key)
+            if bounds and not (bounds[0] <= parsed_value <= bounds[1]):
+                raise ValueError(f"Setting {key} must be between {bounds[0]} and {bounds[1]}")
         
         elif expected_type == 'bool':
-            if value.lower() not in ('true', 'false', '1', '0', 'yes', 'no'):
-                raise ValueError(f"Setting {key} requires boolean value, got: {value}")
+            if not isinstance(value, str) or value.lower() not in ('true', 'false', '1', '0', 'yes', 'no'):
+                raise ValueError(f"Setting {key} requires boolean value")
         
         elif expected_type == 'string':
-            # String type accepts any non-empty value
-            pass  # No validation needed for strings
+            if not isinstance(value, str) or len(value) > 1024 or any(ch in value for ch in ('\x00', '\n', '\r')):
+                raise ValueError(f"Setting {key} contains an invalid string value")
         
-        self.repo.set(key, value)
+        self.repo.set(key, str(value))
         return True
     
     def set_int(self, key: str, value: int):
